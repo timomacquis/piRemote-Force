@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -17,37 +16,10 @@ using System.Windows.Forms;
 [assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8",FrameworkDisplayName=".NET Framework 4.8")]
 [assembly:System.Reflection.AssemblyTitle("πRemote")]
 [assembly:System.Reflection.AssemblyProduct("πRemote")]
-[assembly:System.Reflection.AssemblyVersion("0.1.1.0")]
-[assembly:System.Reflection.AssemblyFileVersion("0.1.1.0")]
+[assembly:System.Reflection.AssemblyVersion("0.2.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("0.2.0.0")]
 
-sealed class PiButton : Control {
-    public bool Lit;
-    public Color Accent = Color.FromArgb(215,190,125);
-    public PiButton() {SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.ResizeRedraw|ControlStyles.Selectable|ControlStyles.StandardClick,true);Font=new Font("Segoe UI",8.5f);Cursor=Cursors.Hand;TabStop=true;AccessibleRole=AccessibleRole.PushButton;}
-    protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Left)Focus();base.OnMouseDown(e);Invalidate();}
-    protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
-    protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
-    protected override void OnKeyDown(KeyEventArgs e){if(Enabled&&(e.KeyCode==Keys.Space||e.KeyCode==Keys.Enter)){e.Handled=true;e.SuppressKeyPress=true;OnClick(EventArgs.Empty);}else base.OnKeyDown(e);}
-    protected override void OnEnabledChanged(EventArgs e){base.OnEnabledChanged(e);Invalidate();}
-    protected override void OnPaintBackground(PaintEventArgs e){e.Graphics.Clear(Parent==null?Color.FromArgb(23,28,31):Parent.BackColor);}
-    protected override void OnPaint(PaintEventArgs e) {
-        e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-        e.Graphics.Clear(Parent==null?Color.FromArgb(23,28,31):Parent.BackColor);
-        RectangleF r=new RectangleF(0.5f,0.5f,Width-1,Height-1);
-        using(GraphicsPath path=new GraphicsPath()) {
-            float d=Math.Min(12f*e.Graphics.DpiX/96f,r.Height-1);path.AddArc(r.Left,r.Top,d,d,180,90);path.AddArc(r.Right-d,r.Top,d,d,270,90);path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);path.AddArc(r.Left,r.Bottom-d,d,d,90,90);path.CloseFigure();
-            Color fill=Lit?Color.FromArgb((int)(Accent.R*.19+23*.81),(int)(Accent.G*.19+28*.81),(int)(Accent.B*.19+31*.81)):Color.FromArgb(35,43,48);
-            using(Brush b=new SolidBrush(fill))e.Graphics.FillPath(b,path);
-            using(Pen p=new Pen(Lit?Accent:Focused?Color.FromArgb(155,160,165):Color.FromArgb(79,91,99),1f))e.Graphics.DrawPath(p,path);
-        }
-        Color color=!Enabled?Color.FromArgb(105,112,116):Lit?Accent:ForeColor;
-        TextRenderer.DrawText(e.Graphics,Text,Font,ClientRectangle,color,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPadding);
-    }
-}
-
-sealed class PiRemote : Form {
-    readonly Color ink=Color.FromArgb(233,231,215);
-    readonly Color violet=Color.FromArgb(192,157,219);
+sealed class PiRemote : PlateForm {
     readonly Label state=new Label(),hint=new Label();
     readonly List<PiButton> buttons=new List<PiButton>();
     readonly PiButton[] tracks=new PiButton[8];
@@ -56,43 +28,45 @@ sealed class PiRemote : Form {
     readonly SemaphoreSlim sendLock=new SemaphoreSlim(1,1);
     readonly JavaScriptSerializer json=new JavaScriptSerializer(){MaxJsonLength=16*1024*1024};
     readonly TextBox hostBox=new TextBox();
-    PiButton connectButton,findButton,bankOne,bankTwo;
+    PiButton connectButton,findButton,pinButton,bankOne,bankTwo;
     bool finding;
     CancellationTokenSource session;
     Task sessionTask;
-    bool activationOffered,allowActivation=true,activating;
+    bool activationOffered,allowActivation=true,activating,autoTrust;
     string fixtureEndpoint;
     PiButton shiftButton,editButton,pluginButton,previousButton,nextButton,playButton,recordButton;
     bool ready,busy,shift,edit,preview,wanted,disconnecting,allowClose;
     int slot=-1,bank;
     public PiRemote(bool previewMode) {
-        SuspendLayout();preview=previewMode;Text="πRemote";ClientSize=new Size(288,476);BackColor=Color.FromArgb(23,28,31);ForeColor=ink;
+        SuspendLayout();preview=previewMode;Text="πRemote";Width96=304;ClientSize=new Size(304,476);
+        Plates=new[]{new Rectangle(8,8,288,50),new Rectangle(8,64,288,134),new Rectangle(8,204,288,176),new Rectangle(8,386,288,50)};Screen96=new Rectangle(15,17,112,31);
         FormBorderStyle=FormBorderStyle.FixedToolWindow;ShowInTaskbar=true;MaximizeBox=false;StartPosition=FormStartPosition.Manual;
         string iconPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"piRemote.ico");if(File.Exists(iconPath))Icon=new Icon(iconPath);
-        AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Segoe UI",8.5f);
+        AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;Font=Theme.Text(9f);
         state.Text="Disconnected";
-        CheckBox pin=new CheckBox(){Text="Pin",AutoSize=true,ForeColor=ink};pin.SetBounds(232,430,46,20);pin.CheckedChanged+=delegate{TopMost=pin.Checked;};Controls.Add(pin);
-        hostBox.SetBounds(10,14,132,25);hostBox.Font=new Font("Segoe UI",10f);hostBox.BackColor=Color.FromArgb(35,43,48);hostBox.ForeColor=ink;hostBox.BorderStyle=BorderStyle.FixedSingle;tips.SetToolTip(hostBox,"Force IP address · saved when connecting");
-        string ipFile=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Force-IP.txt");hostBox.Text=File.Exists(ipFile)?File.ReadAllText(ipFile).Trim():"";Controls.Add(hostBox);
-        connectButton=new PiButton(){Text="CONNECT",ForeColor=ink,Font=new Font("Segoe UI",7.5f),Accent=Color.FromArgb(113,190,145)};connectButton.SetBounds(200,18,78,16);connectButton.Click+=async delegate{if(wanted)await Disconnect();else await BeginConnect();};Controls.Add(connectButton);
-        findButton=new PiButton(){Text="FIND",ForeColor=ink,Font=new Font("Segoe UI",7.5f),Accent=violet};findButton.SetBounds(148,18,46,16);findButton.Click+=async delegate{await FindDevice();};Controls.Add(findButton);tips.SetToolTip(findButton,"Find trusted MPC/Force devices on this PC’s local network. Does not connect or restart MPC.");
-        string[] transport={"▶ PLAY","■ STOP","● REC","CONTINUE"};string[] commands={"play","stop","record","continue"};
-        for(int i=0;i<4;i++){string cmd=commands[i];PiButton b=Add(transport[i],10+i*68,68,64,async delegate{await Transport(cmd);});if(i==0){playButton=b;b.Accent=Color.FromArgb(113,190,145);}if(i==2){recordButton=b;b.Accent=Color.FromArgb(222,112,130);}}
+        pinButton=new PiButton(){Text="PIN",Role=Theme.Role.Green,Bounds=new Rectangle(249,444,40,26),Font=Theme.Bold(8f)};pinButton.Click+=delegate{TopMost=!TopMost;pinButton.Lit=TopMost;pinButton.Invalidate();};Controls.Add(pinButton);tips.SetToolTip(pinButton,"Keep πRemote above the other windows");
+        hostBox.Font=Theme.Text(10f);hostBox.SetBounds(22,23,98,20);hostBox.BackColor=Theme.ScreenFill;hostBox.ForeColor=Theme.Ink;hostBox.BorderStyle=BorderStyle.None;tips.SetToolTip(hostBox,"Force IP address · saved when connecting");
+        hostBox.Text=preview?"":Connection.LoadAddress(AppDomain.CurrentDomain.BaseDirectory);Controls.Add(hostBox);
+        connectButton=new PiButton(){Text="CONNECT",Role=Theme.Role.Green,Bounds=new Rectangle(189,15,100,36)};connectButton.Click+=async delegate{if(wanted)await Disconnect();else await BeginConnect();};Controls.Add(connectButton);
+        findButton=new PiButton(){Text="FIND",Role=Theme.Role.Grey,Bounds=new Rectangle(133,15,50,36)};findButton.Click+=async delegate{await FindDevice();};Controls.Add(findButton);tips.SetToolTip(findButton,"Find MPC/Force devices on this PC’s local network. Does not connect or restart MPC.");
+        string[] transport={"PLAY","STOP","REC","CONTINUE"},signs={"play","stop","rec",""};string[] commands={"play","stop","record","continue"};
+        for(int i=0;i<4;i++){string cmd=commands[i];PiButton b=Add(transport[i],15+i*70,71,64,async delegate{await Transport(cmd);});b.Glyph=signs[i];b.Role=Theme.Role.Grey;if(i==0){playButton=b;b.Role=Theme.Role.Green;}if(i==2){recordButton=b;b.Role=Theme.Role.Red;}if(i==3)b.Font=Theme.Bold(8f);}
         tips.SetToolTip(playButton,"Green follows PLAY/STOP button events. This is not audio-engine telemetry.");
         tips.SetToolTip(recordButton,"Red follows the Force REC button (record arm). Press PLAY to start if stopped.");
         string[] views={"MATRIX","MIXER","CLIP","STEP SEQ","MENU","NAVIGATE"};int[] notes={3,11,9,117,2,0};
-        for(int i=0;i<6;i++){int note=notes[i];Add(views[i],10+(i%4)*68,i<4?112:156,64,async delegate{await Press(note,false);});}
-        shiftButton=Add("SHIFT",146,156,64,delegate{shift=!shift;RefreshButtons();});
-        editButton=Add("EDIT",214,156,64,delegate{edit=!edit;RefreshButtons();});
-        pluginButton=Add("EDIT PLUGIN",78,340,132,async delegate{if(slot>=0)await Choose(slot,true);});
+        for(int i=0;i<6;i++){int note=notes[i];Add(views[i],15+(i%4)*70,i<4?113:155,64,async delegate{await Press(note,false);});}
+        shiftButton=Add("SHIFT",155,155,64,delegate{shift=!shift;RefreshButtons();});shiftButton.Role=Theme.Role.Green;
+        editButton=Add("EDIT",225,155,64,delegate{edit=!edit;RefreshButtons();});editButton.Role=Theme.Role.Green;
+        pluginButton=Add("EDIT PLUGIN",85,337,134,async delegate{if(slot>=0)await Choose(slot,true);});
         tips.SetToolTip(shiftButton,"SHIFT applies to the next press, then releases.");tips.SetToolTip(editButton,"EDIT + a track opens its editor.");
-        bankOne=Add("TRACKS 01 – 08",10,204,131,async delegate{await SwitchBank(0);});bankTwo=Add("TRACKS 09 – 16",147,204,131,async delegate{await SwitchBank(1);});
+        bankOne=Add("TRACKS 01 – 08",15,211,134,async delegate{await SwitchBank(0);});bankTwo=Add("TRACKS 09 – 16",155,211,134,async delegate{await SwitchBank(1);});
         tips.SetToolTip(bankOne,"Opens Matrix and shifts the bank of eight tracks. Verify the visible bank after navigating on the Force.");tips.SetToolTip(bankTwo,tips.GetToolTip(bankOne));
-        for(int i=0;i<8;i++){int n=i;tracks[i]=Add((i+1).ToString("00"),10+(i%4)*68,248+(i/4)*44,64,async delegate{await Choose(n,false);});}
-        previousButton=Add("◀ TRACK",10,340,64,async delegate{if(slot>0)await Choose(slot-1,false);else if(slot==0&&bank==1){await SwitchBank(0);if(bank==0)await Choose(7,false);}});
-        nextButton=Add("TRACK ▶",214,340,64,async delegate{if(slot>=0&&slot<7)await Choose(slot+1,false);else if(slot==7&&bank==0){await SwitchBank(1);if(bank==1)await Choose(0,false);}});
-        string[] arrows={"↑","↓","←","→"};for(int i=0;i<4;i++){int note=112+i;Add(arrows[i],10+i*68,384,64,async delegate{await Press(note,false);});}
-        hint.SetBounds(10,430,206,38);hint.Font=new Font("Segoe UI",8f);hint.ForeColor=Color.FromArgb(167,173,179);hint.Text="Enter the Force IP, then Connect.";Controls.Add(hint);
+        for(int i=0;i<8;i++){int n=i;tracks[i]=Add((i+1).ToString("00"),15+(i%4)*70,253+(i/4)*42,64,async delegate{await Choose(n,false);});}
+        previousButton=Add("TRACK",15,337,64,async delegate{if(slot>0)await Choose(slot-1,false);else if(slot==0&&bank==1){await SwitchBank(0);if(bank==0)await Choose(7,false);}});
+        nextButton=Add("TRACK",225,337,64,async delegate{if(slot>=0&&slot<7)await Choose(slot+1,false);else if(slot==7&&bank==0){await SwitchBank(1);if(bank==1)await Choose(0,false);}});
+        previousButton.Glyph="left";previousButton.AccessibleName="Previous track";nextButton.Glyph="right";nextButton.AccessibleName="Next track";
+        string[] arrows={"up","down","left","right"};for(int i=0;i<4;i++){int note=112+i;PiButton b=Add("",15+i*70,393,64,async delegate{await Press(note,false);});b.Glyph=arrows[i];b.AccessibleName="Cursor "+arrows[i];}
+        hint.SetBounds(12,440,232,34);hint.UseCompatibleTextRendering=true;hint.TextAlign=ContentAlignment.MiddleLeft;hint.Font=Theme.Text(8.5f);hint.ForeColor=Theme.Ink;hint.BackColor=Theme.Back;hint.Text="Enter the Force IP, then Connect.";Controls.Add(hint);
         tips.SetToolTip(previousButton,"Follows the last track selected here. After selecting on the Force, select its number here again.");tips.SetToolTip(nextButton,tips.GetToolTip(previousButton));
         RefreshButtons();
         ResumeLayout(false);
@@ -101,7 +75,7 @@ sealed class PiRemote : Form {
         FormClosed+=delegate{closing.Cancel();tips.Dispose();};
     }
     PiButton Add(string text,int x,int y,int width,EventHandler handler) {
-        PiButton b=new PiButton(){Text=text,ForeColor=ink};b.SetBounds(x,y,width,36);b.Click+=handler;buttons.Add(b);Controls.Add(b);return b;
+        PiButton b=new PiButton(){Text=text};b.SetBounds(x,y,width,36);b.Click+=handler;buttons.Add(b);Controls.Add(b);return b;
     }
     void RefreshButtons() {
         if(IsDisposed)return;
@@ -111,8 +85,8 @@ sealed class PiRemote : Form {
         previousButton.Enabled=ready&&!busy&&slot>=0&&(slot>0||bank>0);nextButton.Enabled=ready&&!busy&&slot>=0&&(slot<7||bank<1);pluginButton.Enabled=ready&&!busy&&slot>=0;
         shiftButton.Lit=shift;editButton.Lit=edit;
         bankOne.Lit=bank==0;bankTwo.Lit=bank==1;
-        for(int i=0;i<8;i++){tracks[i].Lit=i==slot;tracks[i].Accent=violet;tracks[i].Text=(bank*8+i+1).ToString("00");}
-        foreach(PiButton b in buttons)b.Invalidate();
+        for(int i=0;i<8;i++){tracks[i].Lit=i==slot;tracks[i].Text=(bank*8+i+1).ToString("00");}
+        foreach(PiButton b in buttons)b.Invalidate();findButton.Invalidate();
     }
     public static string Surface(IEnumerable<int> notes,int velocity) {
         List<int> bytes=new List<int>();foreach(int n in notes){bytes.Add(144);bytes.Add(n);bytes.Add(velocity);}
@@ -125,7 +99,7 @@ sealed class PiRemote : Form {
         finally{sendLock.Release();}
     }
     async Task<string> Request(string path,string body,CancellationToken token){
-        HttpWebRequest request=(HttpWebRequest)WebRequest.Create((fixtureEndpoint??"http://127.0.0.1:16732")+path);
+        HttpWebRequest request=(HttpWebRequest)WebRequest.Create((fixtureEndpoint??"http://127.0.0.1:"+Connection.Port)+path);
         request.Proxy=null;request.KeepAlive=false;request.ServicePoint.Expect100Continue=false;request.Timeout=3000;request.ReadWriteTimeout=3000;
         using(token.Register(delegate{request.Abort();})){
             try{
@@ -186,45 +160,24 @@ sealed class PiRemote : Form {
             var hosts=NetworkCandidates();if(hosts.Count==0)throw new IOException("No active local IPv4 network found.");
             var candidates=await Task.Run(()=>OpenSshHosts(hosts,closing.Token));closing.Token.ThrowIfCancellationRequested();
             if(candidates.Count==0){hint.Text="No SSH device found · check Wi-Fi/Ethernet.";return;}
-            string raw=await Task.Run(()=>DiscoverHosts(candidates));closing.Token.ThrowIfCancellationRequested();
-            var result=json.DeserializeObject(raw) as Dictionary<string,object>;var devices=result==null?null:result["devices"] as object[];
-            if(devices==null||devices.Length==0){hint.Text="No trusted MPC found · check WSL SSH setup.";return;}
-            var list=devices.Select(x=>(Dictionary<string,object>)x).ToList();string selected=null;
-            if(list.Count==1)selected=Convert.ToString(list[0]["host"]);
-            else using(var picker=new Form(){Text="πRemote · Select device",ClientSize=new Size(310,100+Math.Min(list.Count,8)*24),BackColor=BackColor,ForeColor=ForeColor,FormBorderStyle=FormBorderStyle.FixedToolWindow,StartPosition=FormStartPosition.CenterParent}) {
-                var choices=new ListBox(){Dock=DockStyle.Top,Height=40+Math.Min(list.Count,8)*24,BackColor=BackColor,ForeColor=ForeColor};foreach(var d in list)choices.Items.Add(Convert.ToString(d["name"])+" · "+Convert.ToString(d["host"]));choices.SelectedIndex=0;picker.Controls.Add(choices);
-                var use=new PiButton(){Text="USE IP",ForeColor=ForeColor,Dock=DockStyle.Bottom,Height=36};use.Click+=delegate{selected=Convert.ToString(list[choices.SelectedIndex]["host"]);picker.DialogResult=DialogResult.OK;};picker.Controls.Add(use);picker.ShowDialog(this);
+            var found=await Task.Run(()=>Connection.Discover(candidates,closing.Token));closing.Token.ThrowIfCancellationRequested();
+            var list=found.Where(d=>d.Trusted).ToList();string selected=null;bool known=list.Count>0;if(!known)list=found;
+            if(list.Count==0){hint.Text="No MPC found · check SSH on the Force.";return;}
+            if(list.Count==1)selected=list[0].Host;
+            else using(var picker=new PlateForm(){Text="πRemote · Select device",Width96=320}) {
+                int rows=Math.Min(list.Count,8);picker.SuspendLayout();picker.ClientSize=new Size(320,24+rows*42);picker.Plates=new[]{new Rectangle(8,8,304,8+rows*42)};picker.FormBorderStyle=FormBorderStyle.FixedToolWindow;picker.StartPosition=FormStartPosition.CenterParent;picker.AutoScaleDimensions=new SizeF(96,96);picker.AutoScaleMode=AutoScaleMode.Dpi;
+                for(int i=0;i<rows;i++){string ip=list[i].Host;var use=new PiButton(){Text=list[i].Name+" · "+ip,Bounds=new Rectangle(15,15+i*42,290,36)};use.Click+=delegate{selected=ip;picker.DialogResult=DialogResult.OK;};picker.Controls.Add(use);}
+                picker.ResumeLayout(false);picker.ShowDialog(this);
             }
-            if(selected!=null){hostBox.Text=selected;hint.Text="Device found · press CONNECT.";}
+            if(selected!=null){hostBox.Text=selected;hint.Text=known?"Device found · press CONNECT.":"New device · press CONNECT to check its key.";}
         }catch(OperationCanceledException){}catch(Exception e){if(!IsDisposed)hint.Text=e.Message;}
         finally{finding=false;if(!IsDisposed)RefreshButtons();}
-    }
-    static string DiscoverHosts(List<string> hosts) {
-        string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"discover.py");if(!File.Exists(helper))throw new IOException("discover.py is missing.");
-        string drive=Path.GetPathRoot(helper).Substring(0,1).ToLowerInvariant();string linux="/mnt/"+drive+helper.Substring(2).Replace('\\','/');
-        foreach(string host in hosts){IPAddress ip;if(!IPAddress.TryParse(host,out ip)||ip.AddressFamily!=AddressFamily.InterNetwork)throw new IOException("Invalid discovery address.");}
-        var info=new ProcessStartInfo("wsl.exe","-d Ubuntu -- python3 \""+linux+"\" "+string.Join(",",hosts)){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-        using(var process=Process.Start(info)){var output=process.StandardOutput.ReadToEndAsync();var error=process.StandardError.ReadToEndAsync();if(!process.WaitForExit(90000)){process.Kill();throw new IOException("Discovery timed out.");}Task.WaitAll(output,error);if(process.ExitCode!=0)throw new IOException(error.Result.Trim());return output.Result;}
-    }
-    static string HelperArguments(string helper,string command,string host,bool projectSaved){
-        if(command!="connect"&&command!="disconnect"&&command!="activate")throw new InvalidOperationException("Unknown connection command");
-        if(command=="activate"&&!projectSaved)throw new InvalidOperationException("Activation requires saved-project confirmation");
-        string drive=Path.GetPathRoot(helper).Substring(0,1).ToLowerInvariant();string linux="/mnt/"+drive+helper.Substring(2).Replace('\\','/');
-        return "-d Ubuntu -- python3 \""+linux+"\" "+command+(host==null?"":" "+host)+(command=="activate"?" --project-saved":"");
-    }
-    static string Tunnel(string command,string host,bool projectSaved=false) {
-        string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"connect.py");if(!File.Exists(helper))throw new IOException("connect.py is missing.");
-        ProcessStartInfo info=new ProcessStartInfo("wsl.exe",HelperArguments(helper,command,host,projectSaved)){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
-        using(Process p=Process.Start(info)){Task<string> output=p.StandardOutput.ReadToEndAsync(),error=p.StandardError.ReadToEndAsync();if(!p.WaitForExit(command=="activate"?120000:40000)){p.Kill();throw new IOException("Connection timed out.");}Task.WaitAll(output,error);if(p.ExitCode!=0)throw new IOException(error.Result.Trim());return output.Result;}
-    }
-    static void ActivateForce(string host){
-        Tunnel("activate",host,true);
     }
     async Task BeginConnect() {
         if(wanted||disconnecting||finding)return;
         string host=hostBox.Text.Trim();System.Net.IPAddress ip;
         if(!System.Net.IPAddress.TryParse(host,out ip)||ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork){hint.Text="Invalid IPv4 address.";return;}
-        try{File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Force-IP.txt"),host,new UTF8Encoding(false));}catch(Exception e){hint.Text=e.Message;return;}
+        try{if(fixtureEndpoint==null)Connection.SaveAddress(host);}catch(Exception e){hint.Text=e.Message;return;}
         wanted=true;activationOffered=false;session=CancellationTokenSource.CreateLinkedTokenSource(closing.Token);RefreshButtons();sessionTask=ConnectLoop(host,session.Token);await Task.Yield();
     }
     async Task Disconnect() {
@@ -232,7 +185,7 @@ sealed class PiRemote : Form {
         if(ready){try{await Send("{\"t\":\"release\"}");}catch{}}ready=false;
         if(session!=null)session.Cancel();
         if(sessionTask!=null){try{await sessionTask;}catch{}}
-        try{if(fixtureEndpoint==null)await Task.Run(()=>Tunnel("disconnect",null));}catch(Exception e){tips.SetToolTip(connectButton,e.Message);}
+        try{if(fixtureEndpoint==null)await Task.Run(()=>Connection.Stop());}catch(Exception e){tips.SetToolTip(connectButton,e.Message);}
         if(session!=null){session.Dispose();session=null;}sessionTask=null;busy=shift=edit=false;playButton.Lit=recordButton.Lit=false;slot=-1;disconnecting=false;state.Text="● Disconnected";hint.Text="IP saved · disconnected.";RefreshButtons();
     }
     async Task ConnectLoop(string host,CancellationToken token) {
@@ -240,19 +193,31 @@ sealed class PiRemote : Form {
         while(!token.IsCancellationRequested) {
             Exception failure=null;
             try {
-                if(fixtureEndpoint==null)await Task.Run(()=>Tunnel("connect",host));token.ThrowIfCancellationRequested();
+                if(fixtureEndpoint==null)await Task.Run(()=>Connection.Connect(host));token.ThrowIfCancellationRequested();
                 Receive(await Request("/info",null,token));
                 while(!token.IsCancellationRequested) {
                     Receive(await Request("/state",null,token));await Task.Delay(750,token);
                 }
-            }catch(OperationCanceledException){break;}catch(Exception e){failure=e;if(!IsDisposed){state.Text="Connection lost";hint.Text=e.Message.Contains("PIREMOTE_NOT_INSTALLED")?"Install the Force addin ZIP first.":"Retrying in 4 seconds…";tips.SetToolTip(connectButton,e.Message);}}
+            }catch(OperationCanceledException){break;}catch(Exception e){failure=e;if(!IsDisposed){state.Text="Connection lost";hint.Text=e.Message.Contains("PIREMOTE_NOT_INSTALLED")?"Install the Force addin ZIP first.":failure is TrustNeeded?"New device":e.Message+" Retrying…";tips.SetToolTip(connectButton,e.Message);}}
             finally{ready=false;slot=-1;shift=edit=false;RefreshButtons();}
+            if(failure is TrustNeeded&&!token.IsCancellationRequested) {
+                var keys=new List<string>();Exception keyError=null;hint.Text="Reading the device key…";
+                try{keys=await Task.Run(()=>Connection.ReadKeys(host));}catch(Exception e){keyError=e;}
+                if(token.IsCancellationRequested)break;
+                if(keys.Count>0) {
+                    if(autoTrust||PiDialog.Ask(this,"πRemote · New device","Unknown device key at "+host+"\n\n"+string.Join("\n",keys.Select(Connection.Fingerprint))+"\n\nCompare it with the fingerprint of your Force. If it was already trusted here and nothing was reinstalled, answer NO.\n\nTrust this device?","TRUST","NO",290)) {
+                        if(token.IsCancellationRequested)break;
+                        Connection.Trust(keys);hint.Text="Device trusted · connecting…";continue;
+                    }
+                    wanted=false;state.Text="Disconnected";hint.Text="Device not trusted.";RefreshButtons();return;
+                }
+                if(keyError!=null)tips.SetToolTip(connectButton,keyError.Message);
+            }
             if(failure!=null&&failure.Message.Contains("ACTIVATION_REQUIRED")&&allowActivation&&!activationOffered&&!token.IsCancellationRequested){
                 activationOffered=true;
-                DialogResult answer=MessageBox.Show(this,"πRemote is installed on the Force but is not active.\n\nActivate it and restart MPC now?\nSave your project first: unsaved changes will be lost.","πRemote · Activate Force addin",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);
-                if(answer==DialogResult.Yes){
+                if(PiDialog.Ask(this,"πRemote · Activate Force addin","πRemote is installed on the Force but is not active.\n\nActivate it and restart MPC now?\nSave your project first: unsaved changes will be lost.","ACTIVATE","NO",190)&&!token.IsCancellationRequested){
                     activating=true;RefreshButtons();hint.Text="Activating addin · restarting MPC…";Exception error=null;
-                    try{await Task.Run(()=>ActivateForce(host));}catch(Exception e){error=e;}
+                    try{await Task.Run(()=>Connection.Activate(host,true));}catch(Exception e){error=e;}
                     activating=false;RefreshButtons();
                     if(error==null)continue;hint.Text="Activation failed · hover CONNECT for details";tips.SetToolTip(connectButton,error.Message);
                 }
@@ -279,12 +244,13 @@ sealed class PiRemote : Form {
     public void Preview(string path) {hostBox.Text="192.0.2.70";ready=wanted=true;slot=1;shift=true;playButton.Lit=recordButton.Lit=true;state.Text="● Connected";hint.Text="Track selected here: 02 · bank 01–08";RefreshButtons();Show();Application.DoEvents();using(Bitmap image=new Bitmap(Width,Height)){DrawToBitmap(image,new Rectangle(0,0,Width,Height));image.Save(path);}Close();}
     public void CheckLayout() {
         foreach(PiButton b in buttons){if(b.Height!=buttons[0].Height||b.Left<0||b.Top<0||b.Right>ClientSize.Width||b.Bottom>ClientSize.Height)throw new Exception("Invalid layout "+b.Text);}
-        if(Math.Abs(connectButton.Height*9-buttons[0].Height*4)>9)throw new Exception("Invalid connection button height");
         if(Surface(new[]{37,96},0)!="{\"t\":\"surface\",\"bytes\":[144,37,0,144,96,0]}")throw new Exception("Invalid protocol");
-        if(typeof(PiButton).BaseType!=typeof(Control))throw new Exception("Native button renderer still present");
-        string activation=HelperArguments("C:\\tmp app\\πRemote\\connect.py","activate","192.0.2.70",true);
-        if(!activation.Contains("/mnt/c/tmp app/πRemote/connect.py")||!activation.EndsWith("activate 192.0.2.70 --project-saved"))throw new Exception("Invalid activation arguments");
-        bool rejected=false;try{HelperArguments("C:\\test\\connect.py","activate","192.0.2.70",false);}catch(InvalidOperationException){rejected=true;}if(!rejected)throw new Exception("Missing activation confirmation guard");
+        if(!Theme.FontsReady)throw new Exception("Titillium fonts missing");
+        using(Graphics g=CreateGraphics())foreach(PiButton b in buttons.Concat(new[]{connectButton,findButton,pinButton}))foreach(string text in b==connectButton?new[]{"CONNECT","CANCEL","DISCONNECT"}:new[]{b.Text})if(text!=""&&g.MeasureString(text,b.Font,PointF.Empty,StringFormat.GenericTypographic).Width+(b.Glyph==""?0:12*g.DpiX/96)>b.Width-6*g.DpiX/96)throw new Exception("Text too wide: "+text);
+        string line=Connection.Arguments("192.0.2.70","true",6,false),forward=Connection.TunnelArguments("192.0.2.70");
+        if(!line.EndsWith(" 192.0.2.70 \"true\"")||!forward.EndsWith("-o ExitOnForwardFailure=yes -L 127.0.0.1:16732:127.0.0.1:6732 192.0.2.70"))throw new Exception("Invalid SSH arguments");
+        foreach(string bad in new[]{"-oProxyCommand=x","1.2.3.4 x","1.2.3","host",""}){bool refused=false;try{Connection.CheckHost(bad);}catch(IOException){refused=true;}if(!refused)throw new Exception("Address accepted: "+bad);}
+        bool rejected=false;try{Connection.Activate("192.0.2.70",false);}catch(InvalidOperationException){rejected=true;}if(!rejected)throw new Exception("Missing activation confirmation guard");
         TransportColor("play");if(!playButton.Lit)throw new Exception("PLAY indicator");
         TransportColor("record");if(!recordButton.Lit||!playButton.Lit)throw new Exception("REC indicator");
         Receive("{\"t\":\"transport\",\"playing\":false,\"recording\":false,\"source\":\"\"}");if(!recordButton.Lit)throw new Exception("Empty state should not clear indicators");
@@ -292,8 +258,9 @@ sealed class PiRemote : Form {
         TransportColor("continue");TransportColor("stop");if(recordButton.Lit||playButton.Lit)throw new Exception("STOP indicator");
     }
     public void ConnectionTest(string path,string endpoint) {
-        allowActivation=false;
-        if(endpoint!=null){Uri uri=new Uri(endpoint);if(uri.Scheme!="http"||!uri.IsLoopback)throw new Exception("Test endpoint must be local HTTP");fixtureEndpoint=endpoint.TrimEnd('/');hostBox.Text="127.0.0.1";}
+        allowActivation=false; // endpoint: a local HTTP address, or a simulated ssh.exe
+        if(endpoint!=null&&!endpoint.StartsWith("http")){Connection.Exe=endpoint;Connection.Data=Path.Combine(Path.GetDirectoryName(path),"data π test");Connection.Port=16733;autoTrust=true;hostBox.Text="192.0.2.70";}
+        else if(endpoint!=null){Uri uri=new Uri(endpoint);if(uri.Scheme!="http"||!uri.IsLoopback)throw new Exception("Test endpoint must be local HTTP");fixtureEndpoint=endpoint.TrimEnd('/');hostBox.Text="127.0.0.1";}
         Shown+=async delegate{
             await BeginConnect();for(int i=0;i<200&&!ready;i++)await Task.Delay(100);
             bool connected=ready;await Disconnect();bool disconnected=!ready&&!wanted&&session==null;
@@ -312,6 +279,7 @@ static class Program {
         if(args.Length>0&&args[0]=="--selftest"){using(PiRemote f=new PiRemote(true)){f.CheckLayout();}return 0;}
         if(args.Length==2&&args[0]=="--preview"){using(PiRemote f=new PiRemote(true)){f.CheckLayout();f.Preview(args[1]);}return 0;}
         if((args.Length==2||args.Length==3)&&args[0]=="--connection-test"){using(PiRemote f=new PiRemote(false)){f.ConnectionTest(args[1],args.Length==3?args[2]:null);Application.Run(f);}return 0;}
+        if(args.Length==3&&args[0]=="--activate"){try{Connection.Activate(args[1],args[2]=="--project-saved");return 0;}catch(Exception e){Console.Error.WriteLine(e.Message);return 1;}}
         bool created;using(Mutex one=new Mutex(true,"Local\\PiRemoteStandalone",out created)){if(!created){IntPtr h=FindWindow(null,"πRemote");if(h!=IntPtr.Zero){ShowWindow(h,9);SetForegroundWindow(h);}return 0;}Application.Run(new PiRemote(false));}return 0;
     }
 }

@@ -59,3 +59,7 @@ relicensed by this file: tools/vendor/ (each folder has its own LICENSE),
 tools/html_art/fonts/ (SIL Open Font License, see OFL.txt), and any file whose
 header names another licence. Plugins listed in the catalog are separate
 projects with their own licences.
+
+## Titillium Web
+
+The Windows app embeds Titillium Web Regular and SemiBold (Accademia di Belle Arti di Urbino), under the SIL Open Font License 1.1. See `LICENSE-Titillium-OFL.txt` in the Windows package and `windows/fonts/OFL.txt` in the sources.

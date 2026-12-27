@@ -35,3 +35,7 @@ The earlier Commander-backed prototype's tests are retained as historical contex
 ## Windows 0.1.1 — FIND, 14 November 2026
 
 The user confirmed FIND works on the real network. Offline tests cover trusted-key discovery after an IP change, unknown-key rejection, read-only SSH commands, timeout and candidate limits. Native Windows connect/disconnect/reconnect regression passed with no physical commands emitted. This Windows-only update retains the released Force addin 0.1.0 unchanged; it does not qualify the unresolved remote/piremote shared-hook combination.
+
+## Windows 0.2.0 — Windows OpenSSH, 27 December 2026
+
+The user confirmed on a Force Gen1 that the app connects without WSL and that FIND works. Offline: layout, fonts, SSH arguments, address checks and activation guard; connection, disconnection and reconnection to a simulated Force; inactive addin, missing addin and unreachable device. No physical commands were emitted during these tests. The SSH settings were parsed by the Windows OpenSSH Client. The activation of an inactive addin has not been tested on a device with this version. The Force addin 0.1.0 is unchanged. The WSL and discovery script tests above describe versions 0.1.0 and 0.1.1.

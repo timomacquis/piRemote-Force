@@ -6,14 +6,13 @@ param(
 $ErrorActionPreference='Stop'
 $ip=$null
 if(-not [Net.IPAddress]::TryParse($ForceIP,[ref]$ip) -or $ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork){throw 'Invalid Force IPv4 address.'}
-$helper=Join-Path $PSScriptRoot 'connect.py'
-if(-not (Test-Path -LiteralPath $helper)){throw 'connect.py is missing beside Activate-Force.ps1.'}
-$root=[IO.Path]::GetPathRoot($helper)
-$linux='/mnt/'+$root.Substring(0,1).ToLowerInvariant()+$helper.Substring(2).Replace([char]92,[char]47)
-if($CheckOnly){Write-Output $linux;return}
+$app=Join-Path $PSScriptRoot ([char]0x3C0+'Remote.exe')
+$arguments=@('--activate',$ip.ToString(),'--project-saved')
+if($CheckOnly){Write-Output ($arguments -join ' ');return}
+if(-not (Test-Path -LiteralPath $app)){throw 'The application is missing beside Activate-Force.ps1.'}
 if(-not $ProjectSaved){
     $answer=Read-Host 'Activation restarts MPC. Save your project first. Type YES to continue'
     if($answer -cne 'YES'){Write-Host 'Cancelled.';exit 2}
 }
-wsl.exe -d Ubuntu -- python3 $linux activate $ForceIP --project-saved
-if($LASTEXITCODE -ne 0){throw 'piRemote activation failed. Check the message above and INSTALL.md.'}
+& $app @arguments | Out-Null
+if($LASTEXITCODE -ne 0){throw 'piRemote activation failed. Connect once with the application, then see INSTALL.md.'}

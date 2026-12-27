@@ -1,3 +1,19 @@
+# πRemote for Windows 0.2.0
+
+**No more WSL.** πRemote now uses the OpenSSH Client included with Windows. WSL Ubuntu and Python are no longer needed.
+
+- New π facade style. Same controls, same places.
+- First connection: compare the displayed key fingerprint with the one of your Force, then choose TRUST. The Force stays trusted when its IP address changes.
+- FIND also lists devices that are not trusted yet.
+- The IP address and the trusted key are kept in `%LOCALAPPDATA%\PiRemote`.
+- The connection closes with πRemote, even if the app stops unexpectedly.
+
+**Windows update only. Keep the Force addin 0.1.0 already installed.** Download `piRemote-0.2.0-windows.zip`, extract all files together and run πRemote.exe. Requires Windows 10/11, .NET Framework 4.8 and the OpenSSH Client (Windows Settings › Optional features).
+
+Tested on Force Gen1: connection, FIND and commands. The recovery of an inactive addin is tested on a simulated Force only.
+
+---
+
 # Windows 0.1.1 — FIND
 
 - Add FIND beside the IP field without changing the compact panel size.
@@ -29,4 +45,4 @@ Track state is local to the remote; verify the visible bank after using the Forc
 The package check reports two expected warnings: GLIBC 2.34 (OS 3.x only) and networking for manual review. The server binds to 127.0.0.1 by default. No device CPU benchmark is claimed.
 
 
-![πRemote beside the official Remote Screen](https://raw.githubusercontent.com/timomacquis/piRemote-Force/main/docs/piremote-cover-menu.jpg)
+![πRemote beside the official Remote Screen](https://raw.githubusercontent.com/timomacquis/piRemote-Force/main/docs/piremote-0.2.0.jpg)

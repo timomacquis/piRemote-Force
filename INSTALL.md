@@ -26,7 +26,7 @@ It takes effect only after MPC is restarted. Do not overwrite a live library by 
 
 Persistence depends on the actual overlay and bootstrap configuration. The current standard installer knows stacked writable overlays under a read-only `/etc`; on systems where it cannot persist, it uses `/run` and reports that limitation.
 
-If πRemote is installed but inactive, the Windows CONNECT button offers to run its PowerShell activation script. Confirm only after saving the project: activation restarts MPC.
+If πRemote is installed but inactive, the Windows CONNECT button offers to activate it over SSH. Confirm only after saving the project: activation restarts MPC.
 
 Manual equivalent on the Force, after saving:
 

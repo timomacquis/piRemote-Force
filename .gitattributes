@@ -2,3 +2,5 @@
 *.png binary
 *.ico binary
 *.JPG binary
+*.jpg binary
+*.ttf binary
